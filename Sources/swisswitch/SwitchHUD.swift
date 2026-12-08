@@ -33,7 +33,12 @@ final class SwitchHUD {
         position()
         panel.orderFrontRegardless()
         model.trigger = trigger
-        withAnimation(.spring(duration: 0.35, bounce: 0.3)) {
+        // The bouncy entrance only when the HUD appears. Swapping what's already up
+        // stays short: SwiftUI updates the view graph on the main thread every
+        // frame of an animation, and fast switching would otherwise keep it busy.
+        let animation: Animation = model.content == nil
+            ? .spring(duration: 0.35, bounce: 0.3) : .snappy(duration: 0.15)
+        withAnimation(animation) {
             model.content = content
             model.serial += 1
         }
@@ -123,22 +128,23 @@ private struct HUDView: View {
     private func label(for content: SwitchHUD.Content) -> some View {
         switch content {
         case .app(let name, let icon, _):
+            // A content transition here would make SwiftUI rasterize the HUD on the
+            // CPU every frame; swapping the view by identity animates on the GPU.
             HStack(spacing: 12) {
                 if let icon {
                     Image(nsImage: icon)
-                        .resizable()
-                        .interpolation(.high)
                         .frame(width: 40, height: 40)
                 }
                 Text(name)
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .lineLimit(1)
             }
+            .id(name)
+            .transition(.opacity)
             .padding(.leading, 14)
             .padding(.trailing, 22)
             .frame(height: 64)
             .glassEffect(.regular, in: .capsule)
-            .contentTransition(.interpolate)
         case .noMatch:
             Text("No running app")
                 .font(.system(size: 19, weight: .medium, design: .rounded))
@@ -160,7 +166,8 @@ private struct KeyCap: View {
             Text(symbol).font(.system(size: 15, weight: .semibold))
             Text(String(letter).uppercased())
                 .font(.system(size: 22, weight: .bold, design: .rounded))
-                .contentTransition(.numericText())
+                .id(letter)
+                .transition(.opacity)
         }
         .frame(width: 64, height: 64)
         .glassEffect(.regular.tint(matched ? .accentColor.opacity(0.35) : .clear).interactive(false),

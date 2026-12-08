@@ -31,6 +31,7 @@ final class AppController {
             onSettings: { [weak self] in self?.settingsWindow.show() },
             onShowLog: { NSWorkspace.shared.activateFileViewerSelecting([Log.file.fileURL]) })
         usage.start()
+        AppActivator.start()
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -110,7 +111,7 @@ final class AppController {
         if let app = AppActivator.activate(key: letter, usage: usage, keys: keys) {
             Log.info("\(letter) → \(app.localizedName ?? "?") (\(UsageStore.id(of: app)))")
             if settings.showHUD {
-                hud.show(.app(name: app.localizedName ?? "", icon: app.icon, letter: letter),
+                hud.show(.app(name: app.localizedName ?? "", icon: IconCache.icon(for: app, points: 40), letter: letter),
                          trigger: settings.triggerKey)
             }
         } else {

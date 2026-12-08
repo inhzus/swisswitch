@@ -13,8 +13,8 @@ enum AppActivator {
     /// Regular running apps, scored by learned preference, with their key assignments.
     static func switchableApps(usage: UsageStore, keys: KeyAssignmentStore) -> [SwitchableApp] {
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        return NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.localizedName != nil && !$0.isTerminated }
+        return RegularApps.all
+            .filter { $0.localizedName != nil }
             .map { app in
                 SwitchableApp(app: app, candidate: AppCandidate(
                     name: app.localizedName!, id: UsageStore.id(of: app), aliases: aliases(of: app),
@@ -57,8 +57,70 @@ enum AppActivator {
         app.bundleURL.map(aliases(ofBundleAt:)) ?? []
     }
 
+    private static var aliasCache: [URL: [String]] = [:]
+
     static func aliases(ofBundleAt url: URL) -> [String] {
+        if let hit = aliasCache[url] { return hit }
         let bundleName = Bundle(url: url)?.infoDictionary?["CFBundleName"] as? String
-        return [bundleName ?? url.deletingPathExtension().lastPathComponent]
+        let aliases = [bundleName ?? url.deletingPathExtension().lastPathComponent]
+        aliasCache[url] = aliases
+        return aliases
+    }
+
+    /// Starts tracking which regular apps are running.
+    static func start() { RegularApps.start() }
+}
+
+/// The running regular (Dock) apps, kept current from workspace notifications.
+///
+/// Any property read on an `NSRunningApplication`, even its pid, can be a Launch
+/// Services round trip, and every activation makes them stale again. Scanning all
+/// running processes (agents included, often hundreds) on each key press cost ~10 ms,
+/// so only the regular apps are tracked and the full scan runs once.
+@MainActor
+private enum RegularApps {
+    private static var byPID: [pid_t: NSRunningApplication]?
+    private static var observers: [NSObjectProtocol] = []
+
+    static var all: [NSRunningApplication] {
+        if byPID == nil { rescan() }
+        return byPID!.values.filter { !$0.isTerminated && $0.activationPolicy == .regular }
+    }
+
+    static func start() {
+        guard observers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        // Launches, and activations of apps that turned regular later, add an app;
+        // quitting removes it. `all` rechecks the policy of the apps it has.
+        observers = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+        ].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                else { return }
+                let terminated = note.name == NSWorkspace.didTerminateApplicationNotification
+                MainActor.assumeIsolated { update(app, terminated: terminated) }
+            }
+        }
+    }
+
+    private static func update(_ app: NSRunningApplication, terminated: Bool) {
+        guard byPID != nil else { return }
+        let pid = app.processIdentifier
+        if terminated || app.isTerminated || app.activationPolicy != .regular {
+            byPID?[pid] = nil
+        } else {
+            byPID?[pid] = app
+        }
+    }
+
+    private static func rescan() {
+        byPID = Dictionary(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular }
+                .map { ($0.processIdentifier, $0) },
+            uniquingKeysWith: { _, new in new })
     }
 }
