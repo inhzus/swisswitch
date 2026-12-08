@@ -38,7 +38,7 @@ final class AppPreview {
         let byPID = Dictionary(apps.map { ($0.candidate.pid, $0.app) }, uniquingKeysWith: { a, _ in a })
         let tiles = groupedApps(apps.map(\.candidate)).map { group in
             Tile(letter: group.letter, apps: group.apps.prefix(Self.maxIcons + 1).map {
-                Tile.App(id: $0.pid, name: $0.name, icon: byPID[$0.pid]?.icon, isFrontmost: $0.isFrontmost)
+                Tile.App(id: $0.pid, name: $0.name, icon: byPID[$0.pid].flatMap { IconCache.icon(for: $0, points: 34) }, isFrontmost: $0.isFrontmost)
             })
         }
         if let frame = HUDPanel.pointerScreen()?.visibleFrame {
@@ -150,7 +150,7 @@ private struct AppIcon: View {
         let size: CGFloat = primary ? 34 : 24
         Group {
             if let icon = app.icon {
-                Image(nsImage: icon).resizable().interpolation(.high)
+                Image(nsImage: icon).resizable()
             } else {
                 Image(systemName: "app.dashed").resizable()
             }
