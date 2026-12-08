@@ -11,7 +11,7 @@ extension UserDefaults {
             return UserDefaults(suiteName: suite) ?? .standard
         }
         if Bundle.main.bundleIdentifier != nil { return .standard }
-        return UserDefaults(suiteName: "io.zunish.Swisswitch") ?? .standard
+        return UserDefaults(suiteName: AppIdentity.releaseBundleID) ?? .standard
     }()
 }
 

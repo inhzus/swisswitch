@@ -16,7 +16,7 @@ final class StatusMenu: NSObject {
         super.init()
 
         item.button?.image = MenuBarIcon.image()
-        item.button?.toolTip = "swisswitch"
+        item.button?.toolTip = AppIdentity.isDev ? "swisswitch Dev" : "swisswitch"
 
         let menu = NSMenu()
         menu.addItem(withTitle: "Show Apps", action: #selector(showApps), keyEquivalent: "").target = self

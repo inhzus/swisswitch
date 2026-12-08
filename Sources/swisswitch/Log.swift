@@ -5,14 +5,15 @@ import SwisswitchCore
 /// App-wide logging. Each message goes to
 /// `~/Library/Application Support/swisswitch/logs/swisswitch.log` (1 MB per file,
 /// 3 rolled-over archives kept), to the unified log (`log stream --predicate
-/// 'subsystem == "io.zunish.Swisswitch"'`), and to stderr when run from a terminal.
+/// 'subsystem == "io.zunish.Swisswitch"'`), and to stderr when run from a terminal. A dev
+/// build uses `swisswitch-dev/` and the `io.zunish.Swisswitch.dev` subsystem.
 /// SWISSWITCH_LOG_FILE points the file at another path.
 enum Log {
     static let file = RollingLog(
         fileURL: .swisswitchSupportFile("logs/swisswitch.log", override: "SWISSWITCH_LOG_FILE"),
         maxBytes: 1 << 20, maxArchives: 3)
 
-    private static let system = Logger(subsystem: "io.zunish.Swisswitch", category: "app")
+    private static let system = Logger(subsystem: AppIdentity.bundleID, category: "app")
     private static let toTerminal = isatty(STDERR_FILENO) != 0
 
     static func info(_ message: String) { write(.info, message) }
