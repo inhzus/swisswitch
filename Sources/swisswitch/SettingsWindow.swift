@@ -41,6 +41,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         model.recording = nil
         stopObserving()
+        // Release the window once it has closed: a closed-but-alive window still
+        // takes part in every run-loop pass (toolbar validation, SwiftUI updates),
+        // which costs CPU on every event for the life of the process.
+        // `show()` builds a fresh one next time.
+        DispatchQueue.main.async { [self] in
+            guard let window, !window.isVisible else { return }
+            window.delegate = nil
+            self.window = nil
+        }
     }
 
     private func makeWindow() -> NSWindow {

@@ -88,10 +88,12 @@ final class KeyTap {
         if alone && !holding {
             guard holdTimer == nil else { return }
             let delay = holdDelay()
+            context?.holdArmed.withLock { $0 = true }
             holdTimer = Task { [weak self] in
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled, let self else { return }
                 self.holdTimer = nil
+                self.context?.holdArmed.withLock { $0 = false }
                 self.holding = true
                 self.onHold(true)
             }
@@ -104,6 +106,7 @@ final class KeyTap {
     private func cancelHoldTimer() {
         holdTimer?.cancel()
         holdTimer = nil
+        context?.holdArmed.withLock { $0 = false }
     }
 
     private func endHold() {
@@ -129,6 +132,12 @@ private final class TapContext: @unchecked Sendable {
     let trigger: OSAllocatedUnfairLock<TriggerKey>
     let layout: KeyTable
     let deliver: @Sendable (TapSignal) -> Void
+    /// True while the main actor has a hold timer pending, i.e. while it needs to
+    /// hear about other key presses. Otherwise ordinary typing isn't forwarded,
+    /// so it never wakes the main thread.
+    let holdArmed = OSAllocatedUnfairLock(initialState: false)
+    /// The last trigger state sent to the main actor; touched only on the tap thread.
+    var lastFlags = (rightDown: false, alone: false)
 
     init(assignedDigits: OSAllocatedUnfairLock<Set<Character>>,
          trigger: OSAllocatedUnfairLock<TriggerKey>,
@@ -196,6 +205,13 @@ private func keyTapCallback(
         let rightDown = raw & trigger.rightMask != 0
         let alone = rightDown && raw & trigger.leftMask == 0
             && event.flags.isDisjoint(with: trigger.otherModifiers)
+        // Most modifier changes (Shift while typing, the left-hand keys) don't change
+        // the trigger state; only forward the ones that do.
+        guard rightDown != context.lastFlags.rightDown || alone != context.lastFlags.alone
+        else { return pass }
+        context.lastFlags = (rightDown, alone)
+        // Arm here too, so a key pressed before the main actor catches up still reaches it.
+        if alone { context.holdArmed.withLock { $0 = true } }
         context.deliver(.flags(rightDown: rightDown, alone: alone))
         return pass
     case .keyDown:
@@ -204,7 +220,8 @@ private func keyTapCallback(
         guard let letter = triggerKey(of: event, trigger: trigger, layout: context.layout),
               letter.isLetter || context.assignedDigits.withLock({ $0.contains(letter) })
         else {
-            context.deliver(.keyDown(letter: nil))
+            // Other keys matter only to cancel a pending hold.
+            if context.holdArmed.withLock({ $0 }) { context.deliver(.keyDown(letter: nil)) }
             return pass
         }
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
