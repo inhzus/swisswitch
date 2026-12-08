@@ -7,7 +7,8 @@ Needs macOS 27 and the Xcode Command Line Tools; full Xcode isn't required.
 ```sh
 swift run swisswitch          # run from the terminal (quit from the menu bar or Ctrl-C)
 scripts/test.sh               # run the tests
-scripts/bundle.sh             # build build/Swisswitch.app (menu bar only, no Dock icon)
+scripts/bundle.sh             # build "build/Swisswitch Dev.app" (menu bar only, no Dock icon)
+open "build/Swisswitch Dev.app"
 scripts/package.sh            # bundle and zip as build/Swisswitch-<version>.zip
 swift scripts/make-icon.swift # regenerate Resources/AppIcon.icns and docs/icon.png
 ```
@@ -15,14 +16,26 @@ swift scripts/make-icon.swift # regenerate Resources/AppIcon.icns and docs/icon.
 `scripts/test.sh` exists because the Command Line Tools keep the Swift Testing macro plugin
 in a folder SwiftPM doesn't search by default.
 
+### Dev and release builds
+
+`scripts/bundle.sh` builds **Swisswitch Dev** by default. It has the bundle ID
+`io.zunish.Swisswitch.dev`, so it keeps its own defaults domain, support folder
+(`~/Library/Application Support/swisswitch-dev`), log subsystem and Accessibility grant. It
+runs beside an installed Swisswitch without touching it. `FLAVOR=release scripts/bundle.sh`
+builds `build/Swisswitch.app` with the real ID, as `scripts/package.sh` and CI do.
+
 macOS ties the Accessibility grant to the bundle ID plus the signing certificate, so an
 ad-hoc build loses it on every rebuild. `bundle.sh` signs with "Swisswitch Release" when it's
-in your keychain, so local builds share the installed release's grant (see
-[Releasing](#releasing) to import it), and ad-hoc otherwise. To keep the grant across rebuilds
-without the release certificate, point `SWISSWITCH_SIGN_IDENTITY` at any code-signing identity
-of your own.
+in your keychain (see [Releasing](#releasing) to import it), and ad-hoc otherwise. Signed
+that way, Swisswitch Dev keeps its grant across rebuilds, and its `.dev` ID keeps it apart
+from the release's grant. Without the release certificate, point `SWISSWITCH_SIGN_IDENTITY` at
+any code-signing identity of your own. `scripts/reset-dev-permissions.sh` forgets the dev
+build's grant, to test onboarding again.
 
 ## Data
+
+Paths for the release app; a dev build uses `io.zunish.Swisswitch.dev` and `swisswitch-dev`
+instead.
 
 - Key assignments and preferences: the `io.zunish.Swisswitch` defaults domain
   (`defaults read io.zunish.Swisswitch keyAssignments`).
@@ -105,7 +118,7 @@ ITEM="Swisswitch Release signing cert"
 op document get "$ITEM" --vault Personal | base64 | gh secret set MACOS_CERT_P12
 op read "op://Personal/$ITEM/password" | gh secret set MACOS_CERT_PASSWORD
 
-# Login keychain on a new Mac (local builds then use it automatically, see Building)
+# Login keychain on a new Mac (local builds then sign with it automatically, see Building)
 P12="$(mktemp -d)/release.p12"
 op document get "$ITEM" --vault Personal --out-file "$P12"
 security import "$P12" -k ~/Library/Keychains/login.keychain-db \
